@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Cell Membrane Simulation</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #ffffff;
+            color: #1a1a1a;
+        }
+
+        /* --- UI CONTAINER --- */
+        #ui-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        /* --- HEADER --- */
+        header {
+            padding: 10px 20px;
+            pointer-events: auto;
+            text-align: center;
+            /* White gradient to ensure text readability over 3D elements */
+            background: linear-gradient(to bottom, rgba(255,255,255,1) 0%, rgba(255,255,255,0) 100%);
+        }
+
+        h1 {
+            font-size: 1.5rem; 
+            font-weight: 600;
+            margin: 0;
+            letter-spacing: -0.5px;
+            line-height: 1.1;
+        }
+
+        h2 {
+            font-size: 0.9rem;
+            font-weight: 700; 
+            margin: 4px 0 0 0;
+            color: #333;
+        }
+
+        h3 {
+            font-size: 0.75rem;
+            font-weight: 400;
+            margin: 4px 0 0 0;
+            color: #000;
+            opacity: 0.5; 
+        }
+
+        /* --- DROPDOWN MENU --- */
+        .controls {
+            margin-top: 10px; /* Reduced margin */
+            width: 100%;
+            display: flex;
+            justify-content: center;
+        }
+
+        .select-wrapper {
+            position: relative;
+            display: inline-block;
+            width: 90%;
+            max-width: 300px;
+        }
+
+        select {
+            width: 100%;
+            appearance: none;
+            background-color: #f4f4f4;
+            border: 1px solid #ddd;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.85rem;
+            color: #333;
+            cursor: pointer;
+            outline: none;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        
+        .select-wrapper::after {
+            content: '▼';
+            font-size: 0.6rem;
+            position: absolute;
+            right: 15px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #666;
+            pointer-events: none;
+        }
+
+        /* --- LABELS --- */
+        .label {
+            position: absolute;
+            font-size: 0.8rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #555;
+            left: 20px;
+            z-index: 5;
+            text-shadow: 0px 0px 4px rgba(255,255,255,1);
+        }
+
+        /* Shifted down significantly as requested */
+        #label-exterior {
+            top: 30%; 
+        }
+
+        #label-cytoplasm {
+            bottom: 20%;
+            color: #5d5d48;
+        }
+
+        /* --- FOOTER --- */
+        footer {
+            text-align: center;
+            padding-bottom: 20px;
+            padding-top: 10px;
+            pointer-events: auto;
+            width: 100%;
+            background: linear-gradient(to top, #ffffff 60%, rgba(255,255,255,0) 100%);
+        }
+
+        .instruction-text {
+            font-size: 0.8rem;
+            color: #444; /* 50% darker than the #888 footer text */
+            font-weight: 400;
+            margin-bottom: 4px;
+        }
+
+        .footer-text {
+            font-size: 0.8rem;
+            color: #888;
+        }
+
+        /* --- CANVAS --- */
+        canvas {
+            display: block;
+            outline: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: 0;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <header>
+            <h1>Cell Membrane</h1>
+            <h2>Movement Across Membrane</h2>
+            <h3>Biology@RI</h3>
+
+            <div class="controls">
+                <div class="select-wrapper">
+                    <select id="transport-mode">
+                        <option value="endo">Type of transport: Endocytosis</option>
+                        <option value="exo" disabled>Exocytosis (Coming Soon)</option>
+                    </select>
+                </div>
+            </div>
+        </header>
+
+        <div id="label-exterior" class="label">Exterior</div>
+        <div id="label-cytoplasm" class="label">Cytoplasm</div>
+
+        <footer>
+            <div class="instruction-text">Drag the molecule across the phospholipid bilayer</div>
+            <div class="footer-text">All rights reserved</div>
+        </footer>
+    </div>
+
+    <!-- Three.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // --- CONFIGURATION ---
+        const CONFIG = {
+            lipidRadius: 0.04,     // Reduced by 50% (was 0.08)
+            lipidSpacing: 0.085,   // Tight packing (nearly touching, 2*radius + tiny gap)
+            rows: 25,              // Maintained 25 rows
+            cols: 140,             // Increased cols to fill width with smaller lipids
+            tailLength: 0.25,      // Reduced for scale
+            membraneGap: 0.02, 
+            headColor: 0xADD8E6,   
+            tailColor: 0x222222,   
+            cytoplasmColor: 0xF5F5DC,
+            moleculeSize: 0.18,    // Visible scale relative to lipids
+            waveSpeed: 2.0,
+            waveHeight: 0.05
+        };
+
+        // --- SCENE SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xffffff);
+        // Fog adjusted for smaller scale scene
+        scene.fog = new THREE.Fog(0xffffff, 2, 8); 
+
+        const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 100);
+        
+        // CAMERA POSITIONING
+        // Moved Y down and Z closer to reduce "Exterior" space by ~20%
+        // Looking slightly higher to shift membrane UP visually
+        camera.position.set(0, 1.2, 5.5); 
+        camera.lookAt(0, 0.2, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        // --- LIGHTING ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight.position.set(2, 5, 2);
+        scene.add(dirLight);
+
+        // --- CYTOPLASM BACKGROUND ---
+        // Plane starts below membrane and ends before footer
+        // Height calculated to cover the gap but stop cleanly
+        const cytoGeo = new THREE.PlaneGeometry(60, 5); 
+        const cytoMat = new THREE.MeshBasicMaterial({ color: CONFIG.cytoplasmColor, side: THREE.DoubleSide });
+        const cytoplasm = new THREE.Mesh(cytoGeo, cytoMat);
+        cytoplasm.rotation.x = -Math.PI / 2;
+        // Position: membrane Y - tail length - padding
+        cytoplasm.position.y = -(CONFIG.tailLength * 2 + 0.2); 
+        // Shift Z forward so it renders properly in view
+        cytoplasm.position.z = 0;
+        scene.add(cytoplasm);
+
+        // --- PHOSPHOLIPIDS ---
+        const lipids = [];
+        const lipidGroup = new THREE.Group();
+        scene.add(lipidGroup);
+
+        const headGeo = new THREE.SphereGeometry(CONFIG.lipidRadius, 8, 8);
+        const headMat = new THREE.MeshPhongMaterial({ color: CONFIG.headColor, shininess: 40 });
+        
+        // Tails: CylinderGeometry for parallel lines
+        // Radius top/bottom equal = straight cylinder
+        const tailGeo = new THREE.CylinderGeometry(0.005, 0.005, CONFIG.tailLength, 4);
+        const tailMat = new THREE.MeshBasicMaterial({ color: CONFIG.tailColor });
+
+        function createLipid(x, z, layer) {
+            const wrapper = new THREE.Group();
+            
+            // Head
+            const head = new THREE.Mesh(headGeo, headMat);
+            const dir = layer === 'top' ? 1 : -1;
+            head.position.y = (CONFIG.tailLength + CONFIG.membraneGap) * dir;
+            wrapper.add(head);
+
+            // Tails (Parallel, no rotation)
+            const t1 = new THREE.Mesh(tailGeo, tailMat);
+            t1.position.set(-0.015, (CONFIG.tailLength / 2 + CONFIG.membraneGap) * dir, 0);
+            // No rotation.z = Parallel vertical lines
+            
+            const t2 = new THREE.Mesh(tailGeo, tailMat);
+            t2.position.set(0.015, (CONFIG.tailLength / 2 + CONFIG.membraneGap) * dir, 0);
+
+            wrapper.add(t1);
+            wrapper.add(t2);
+
+            wrapper.position.set(x, 0, z);
+            
+            wrapper.userData = {
+                baseX: x,
+                baseZ: z,
+                layer: layer,
+                isVesicle: false
+            };
+
+            lipidGroup.add(wrapper);
+            lipids.push(wrapper);
+        }
+
+        // Generate Grid
+        for(let r = 0; r < CONFIG.rows; r++) {
+            for(let c = 0; c < CONFIG.cols; c++) {
+                const x = (c - CONFIG.cols/2) * CONFIG.lipidSpacing;
+                const z = (r - CONFIG.rows/2) * CONFIG.lipidSpacing;
+                createLipid(x, z, 'top');
+                createLipid(x, z, 'bottom');
+            }
+        }
+
+        // --- MOLECULE ---
+        const molGeo = new THREE.SphereGeometry(CONFIG.moleculeSize, 32, 32);
+        const molMat = new THREE.MeshPhongMaterial({ color: 0x666666 }); // Darker grey for visibility
+        const molecule = new THREE.Mesh(molGeo, molMat);
+        // Start visible, just above membrane
+        molecule.position.set(0, 1.0, 0); 
+        scene.add(molecule);
+
+        // --- INTERACTION LOGIC ---
+        let isDragging = false;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        
+        // Raycast plane
+        const dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+
+        function onStart(x, y) {
+            mouse.x = (x / window.innerWidth) * 2 - 1;
+            mouse.y = -(y / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            
+            const intersects = raycaster.intersectObject(molecule);
+            if (intersects.length > 0) {
+                isDragging = true;
+            }
+        }
+
+        function onMove(x, y) {
+            if (!isDragging) return;
+            
+            mouse.x = (x / window.innerWidth) * 2 - 1;
+            mouse.y = -(y / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            
+            const target = new THREE.Vector3();
+            raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,0,1), 0), target);
+            
+            molecule.position.x = Math.max(-6, Math.min(6, target.x)); 
+            molecule.position.y = Math.min(1.5, target.y); // Cap height
+            molecule.position.z = Math.max(-0.5, Math.min(0.5, target.z)); // Restrict depth
+        }
+
+        function onEnd() {
+            if(isDragging) {
+                isDragging = false;
+                resetMolecule();
+            }
+        }
+
+        function resetMolecule() {
+            const start = molecule.position.clone();
+            const end = new THREE.Vector3(0, 1.0, 0);
+            let t = 0;
+            function loop() {
+                if(isDragging) return;
+                t += 0.03;
+                if(t <= 1) {
+                    molecule.position.lerpVectors(start, end, t);
+                    requestAnimationFrame(loop);
+                } else {
+                    lipids.forEach(l => l.userData.isVesicle = false);
+                }
+            }
+            loop();
+        }
+
+        // Listeners
+        window.addEventListener('mousedown', e => onStart(e.clientX, e.clientY));
+        window.addEventListener('mousemove', e => onMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', onEnd);
+        window.addEventListener('touchstart', e => { e.preventDefault(); onStart(e.touches[0].clientX, e.touches[0].clientY); }, {passive:false});
+        window.addEventListener('touchmove', e => { e.preventDefault(); onMove(e.touches[0].clientX, e.touches[0].clientY); }, {passive:false});
+        window.addEventListener('touchend', onEnd);
+
+        // --- ANIMATION LOOP ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+            const molPos = molecule.position;
+            
+            // Interaction parameters
+            const influenceRad = CONFIG.moleculeSize * 3; 
+            const vesicleThreshold = -0.5; // Depth to form vesicle (adjusted for scale)
+
+            lipids.forEach(lipid => {
+                const lx = lipid.userData.baseX;
+                const lz = lipid.userData.baseZ;
+
+                // 1. Wave
+                const waveY = Math.sin(lx * 2.0 + time * CONFIG.waveSpeed) * CONFIG.waveHeight + 
+                              Math.cos(lz * 2.0 + time * CONFIG.waveSpeed * 0.8) * CONFIG.waveHeight * 0.5;
+
+                let targetPos = new THREE.Vector3(lx, waveY, lz);
+                let targetRot = new THREE.Euler(0, 0, 0); // Default no rotation
+
+                // 2. Interaction
+                const dist = Math.sqrt((lx - molPos.x)**2 + (lz - molPos.z)**2);
+                const moleculePassed = molPos.y < vesicleThreshold;
+
+                if (dist < influenceRad) {
+                    if (moleculePassed && isDragging) {
+                        // Vesicle Wrap
+                        if (dist < CONFIG.moleculeSize * 2.0) { 
+                            lipid.userData.isVesicle = true;
+                            const dir = new THREE.Vector3(lx - molPos.x, (lipid.userData.layer === 'top' ? 0.2 : -0.2), lz - molPos.z).normalize();
+                            const offset = CONFIG.moleculeSize + 0.05;
+                            targetPos.copy(molPos).add(dir.multiplyScalar(offset));
+                            
+                            const dummy = new THREE.Object3D();
+                            dummy.position.copy(targetPos);
+                            dummy.lookAt(molPos);
+                            targetRot = dummy.rotation;
+                            targetRot.x += Math.PI/2; 
+                        } else {
+                            lipid.userData.isVesicle = false; 
+                        }
+                    } 
+                    else if (!moleculePassed) {
+                        // Depression
+                        lipid.userData.isVesicle = false;
+                        if (molPos.y < 1.2 && molPos.y > -0.8) {
+                            const force = Math.exp(-(dist * dist) / (influenceRad * 0.3));
+                            const depression = (molPos.y - CONFIG.moleculeSize) - waveY;
+                            let deformY = waveY + (depression * force);
+                            
+                            if (deformY < waveY) { 
+                                targetPos.y = deformY;
+                                const tilt = force * 1.5;
+                                targetRot.z = (lx > molPos.x ? 1 : -1) * tilt;
+                                targetRot.x = (lz > molPos.z ? 1 : -1) * tilt;
+                            }
+                        }
+                    }
+                } else {
+                    lipid.userData.isVesicle = false;
+                }
+
+                lipid.position.lerp(targetPos, 0.2);
+                lipid.rotation.x += (targetRot.x - lipid.rotation.x) * 0.2;
+                lipid.rotation.z += (targetRot.z - lipid.rotation.z) * 0.2;
+                lipid.rotation.y = 0;
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+
+    </script>
+</body>
+</html>
